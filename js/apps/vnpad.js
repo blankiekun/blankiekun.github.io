@@ -44,13 +44,18 @@ export function cursorSpeed(pad) {
   return [axis(pad.axes[0]) || on(15) - on(14), axis(pad.axes[1]) || on(13) - on(12)];
 }
 
+// A pad this map fits. Any joystick node shows up as a gamepad (a streaming host's absolute mouse,
+// a pedal, a throttle), with no standard mapping and axes that rest at -1: read as a stick, that
+// pins the game's pointer in a corner.
+export const usablePad = p => !!p && p.connected && p.mapping === 'standard';
+
 // Polls the first connected pad each animation frame while one is connected and the tab is visible;
 // pads() gives the pads. change(pressed, released), cursor(dx, dy, ms). Returns the stop function.
 export function watchGamepads(pads, { change, cursor }) {
   let held = new Set(), frame = 0, last = 0;
   function poll(time) {
     frame = 0;
-    const pad = pads().find(p => p && p.connected);
+    const pad = pads().find(usablePad);
     const now = pad ? heldActions(pad) : new Set();
     const { pressed, released } = padChanges(held, now);
     held = now;
