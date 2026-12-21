@@ -16,7 +16,7 @@ import * as vnlib from './vnlib.js';
 import * as anki from './consanki.js';
 import { watchGamepads } from './vnpad.js';
 import { hookSuggestion } from './vnhooks.js';
-import { DISC_DRIVE, SETUP_FOLDER, DISC_FILE, INSTALLER_NAMES, discsOf, discFolder, discPath, discSize, listDisc, autorunProgram, copyProtection,
+import { DISC_DRIVE, SETUP_FOLDER, DISC_FILE, INSTALLER_NAMES, discsOf, discFolder, discPath, discSize, listDisc, autorunProgram, copyProtection, steamStub, steamApi,
   installerKind, silentArgs, installDir, discPrograms, installedPrograms, moveInstalled } from './vninstall.js';
 import { FILTERS, DEFAULT_RECENT, filterOn, hookCleaner, suggestCleanup, rulesText, rulesFromText } from './vnclean.js';
 import { VERSIONS, OVERRIDES, COMPAT_KEYS, keyOf, tuningPairs, tuned, compatFromTuning, compatParams, validDesktop, rowsFromText, rowsText, engineOptions, numberValue } from './vntuning.js';
@@ -96,7 +96,7 @@ async function dropDiscs(r) {
 
 function remember(g) {
   const old = recentGames().find(r => r.title === g.title) || {};
-  const list = [{ ...old, title: g.title, at: Date.now(), size: g.size, exe: g.exe, hook: g.hook || '', res: g.res, ...(g.discs && { discs: g.discs }), ...(g.drive && { drive: g.drive }) },
+  const list = [{ ...old, title: g.title, at: Date.now(), size: g.size, exe: g.exe, hook: g.hook || '', res: g.res, ...(g.discs && { discs: g.discs }), ...(g.drive && { drive: g.drive }), steam: g.steam || undefined },
     ...recentGames().filter(r => r.title !== g.title)];
   store.set(RECENT, list);
 }
@@ -1085,6 +1085,7 @@ function open() {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     view.replaceChildren(h('div', { class: 'vnb-play' }, frame, log));
     win.setTitle(g.title + ' - VNBox');
+    g.started = Date.now();
     statusGame.textContent = inst ? '' : g.exe + ', ' + bytes(g.size);
     say(!inst ? 'Playing ' + g.title : inst.quiet ? `Installing ${g.title} quietly: the installer shows no window, and VNBox goes on by itself when it's done`
       : `Installing ${g.title}: VNBox goes on when the installer closes, or press Finish Install`);
@@ -1118,6 +1119,12 @@ function open() {
     if (!frame || e.source !== frame.contentWindow || !e.data) return;
     // No Windows program left running: the installer is done.
     if (e.data.type === 'vnbox-exit' && game.install) return finishInstall(true);
+    // A Steam game that quits within a minute most likely looked for the Steam client.
+    if (e.data.type === 'vnbox-exit' && game.steam && Date.now() - game.started < 60000) {
+      const t = game.title;
+      stop('The game stopped');
+      return error(`${t} closed right after it started.\n\nIt came from Steam and most likely needs the Steam client running, which VNBox doesn't have. A DRM-free copy of the game works: GOG, DLsite, or the publisher's own store.`);
+    }
     // The engine's retry worked: nothing is left only in memory.
     if (e.data.type === 'vnbox-saves-ok') { statusSaves.hidden = true; return; }
     if (e.data.type !== 'vnbox-error') return;
@@ -1610,6 +1617,10 @@ function open() {
       : await listDialog({ title: 'Choose the Program', parent: win, items: g.exes.map(e => [e, e]), value: g.exes[0],
         text: `${g.title} has more than one program. Which one starts the game?` });
     if (!g.exe) return idle();
+    const stub = steamStub(new Uint8Array(await g.files.find(f => f.path === g.exe).file.slice(0, 4096).arrayBuffer()));
+    if (stub && await msgbox({ title: 'VNBox', icon: 'warn', parent: win, buttons: ['&Add Anyway', 'Cancel'],
+      text: `${g.exe} is locked to Steam (Steam DRM): it starts only with the Steam client running, which VNBox doesn't have, so it will most likely close at once.\n\nA DRM-free copy of the game works: GOG, DLsite, or the publisher's own store.` }) !== 'Add Anyway') return idle();
+    g.steam = stub || steamApi(g.files.map(f => f.path));
     if (!(await confirmQuit())) return idle();
     if (g.size > await freeSpace() * 0.9) { idle(); return error(`There's no room in this browser for ${g.title} (${bytes(g.size)}). Remove a game you've finished from File > Games in This Browser, or free some disk space.`); }
     if (frame) stop('Ready');

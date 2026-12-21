@@ -1,7 +1,7 @@
 // node tools/vninstall-check.mjs: checks js/apps/vninstall.js's disc grouping, ISO 9660 reader (2048 and
 // raw 2352-byte sectors), autorun.inf, installer kinds and .lnk targets on files built here.
 import assert from 'node:assert/strict';
-import { discsOf, listDisc, autorunProgram, installerKind, lnkTarget, copyProtection, discPrograms, programRoot } from '../js/apps/vninstall.js';
+import { discsOf, listDisc, autorunProgram, installerKind, lnkTarget, copyProtection, steamStub, steamApi, discPrograms, programRoot } from '../js/apps/vninstall.js';
 
 // A record: extent sector, size, flags, name.
 function record(sector, size, dir, name) {
@@ -63,4 +63,17 @@ dv.setUint32(0, 0x4c, true); dv.setUint32(0x14, 2, true);
 dv.setUint32(0x4c, 0x1c + 20, true); dv.setUint32(0x4c + 4, 0x1c, true); dv.setUint32(0x4c + 8, 1, true); dv.setUint32(0x4c + 0x10, 0x1c, true);
 lnk.set(new TextEncoder().encode('C:\\files\\g\\a.exe'), 0x4c + 0x1c);
 assert.equal(lnkTarget(lnk), 'C:\\files\\g\\a.exe');
+// A PE with sections .text and the given second one.
+function pe(second) {
+  const b = new Uint8Array(1024), dv = new DataView(b.buffer);
+  dv.setUint16(0, 0x5a4d, true); dv.setUint32(0x3c, 0x80, true); dv.setUint32(0x80, 0x4550, true);
+  dv.setUint16(0x86, 2, true); dv.setUint16(0x94, 0xe0, true);
+  b.set(new TextEncoder().encode('.text'), 0x80 + 24 + 0xe0); b.set(new TextEncoder().encode(second), 0x80 + 24 + 0xe0 + 40);
+  return b;
+}
+assert.equal(steamStub(pe('.bind')), true);
+assert.equal(steamStub(pe('.rsrc')), false);
+assert.equal(steamStub(new Uint8Array(10)), false);
+assert.equal(steamApi(['game.exe', 'bin/steam_api64.dll']), true);
+assert.equal(steamApi(['game.exe', 'my_steam_api.dll']), false);
 console.log('vninstall ok');

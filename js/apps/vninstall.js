@@ -140,6 +140,21 @@ const PROTECTION = [
 ];
 export const copyProtection = paths => PROTECTION.filter(([re]) => paths.some(p => re.test(p))).map(([, name]) => name);
 
+// Steam's DRM (SteamStub) wraps the game's .exe and adds a .bind section; it starts only with the Steam
+// client running. bytes: the start of the .exe, its section table included (the first 4 KB).
+export function steamStub(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 64 || dv.getUint16(0, true) !== 0x5a4d) return false;
+  const pe = dv.getUint32(0x3c, true);
+  if (pe + 24 > bytes.length || dv.getUint32(pe, true) !== 0x4550) return false;
+  const count = dv.getUint16(pe + 6, true), table = pe + 24 + dv.getUint16(pe + 20, true);
+  const name = at => new TextDecoder('latin1').decode(bytes.subarray(at, at + 8)).replace(/\0+$/, '');
+  for (let i = 0, at = table; i < count && at + 8 <= bytes.length; i++, at += 40) if (name(at) === '.bind') return true;
+  return false;
+}
+// A game that talks to Steam; many still run without it, some quit at once.
+export const steamApi = paths => paths.some(p => /(?:^|\/)steam_api(?:64)?\.dll$/i.test(p));
+
 export const INSTALLER_NAMES = { inno: 'Inno Setup', nsis: 'NSIS', installshield: 'InstallShield' };
 
 // The installer an .exe is, from the start of it (its resources name the tool), or undefined.
